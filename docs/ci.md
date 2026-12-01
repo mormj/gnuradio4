@@ -87,5 +87,15 @@ does not use `--userns=keep-id`; use its default container user, or add
 
 ## Published Studio image
 
-The integration workflow builds and publishes `gnuradio4-studio` on pushes to
-`main`. See [Studio](studio.md) for pull, run, and exposure guidance.
+Pushes to `main` publish `gnuradio4-studio` to GHCR. To publish manually, run
+**Platform containers** on `main` and select **Publish the Studio web image to
+GHCR (main branch only)**. The equivalent CLI command is:
+
+```sh
+gh workflow run containers.yml --ref main -f publish_studio=true
+```
+
+Both paths push the `sha-<short-commit>` tag and smoke-test the published image
+by digest. Promotion to `latest` runs one job at a time. Each job checks that
+its commit is still the head of `main` before tagging the tested digest.
+See [Studio](studio.md) for pull and run instructions.

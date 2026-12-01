@@ -4,13 +4,18 @@ on:
   schedule:
     - cron: "37 5 * * 0"
   workflow_dispatch:
+    inputs:
+      publish_studio:
+        description: Publish the Studio web image to GHCR (main branch only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_studio && github.sha || 'verify' }}
   cancel-in-progress: true
 
 jobs:
@@ -19,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       dockerfiles: ${{ steps.matrix.outputs.dockerfiles }}
+      publish_studio: ${{ steps.matrix.outputs.publish_studio }}
 
     steps:
       - uses: actions/checkout@v6
@@ -26,11 +32,26 @@ jobs:
       - id: matrix
         name: Build matrix
         shell: bash
+        env:
+          PUBLISH_STUDIO: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_studio }}
         run: |
-          dockerfiles="$(find containers -name Dockerfile -print | sort | \
+          filters=()
+          if [[ "$PUBLISH_STUDIO" == "true" ]]; then
+            filters+=('!' -path containers/studio-web/Dockerfile)
+          fi
+          dockerfiles="$(find containers -name Dockerfile "${filters[@]}" -print | sort | \
             jq --raw-input --raw-output --slurp \
               'split("\n") | map(select(length > 0) | {file: ., name: sub("^containers/"; "")}) | tojson')"
           echo "dockerfiles=${dockerfiles}" >> "$GITHUB_OUTPUT"
+          echo "publish_studio=$PUBLISH_STUDIO" >> "$GITHUB_OUTPUT"
+
+  publish-studio:
+    needs: discover
+    if: needs.discover.outputs.publish_studio == 'true'
+    uses: ./.github/workflows/publish-studio.yml
+    permissions:
+      contents: read
+      packages: write
 
   verify:
     name: ${{ matrix.name }}
